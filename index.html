@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Симулятор Президента — Карта Мира</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+        .top-bar {
+            background: #1e293b; border-bottom: 2px solid #334155;
+            padding: 10px 18px; display: flex; justify-content: space-between; align-items: center;
+        }
+        .stats-group { display: flex; gap: 18px; align-items: center; }
+        .stat { font-size: 0.95rem; font-weight: bold; display: flex; align-items: center; gap: 5px; }
+        .stat span { color: #38bdf8; }
+        .controls-top button {
+            background: #334155; color: #fff; border: none; padding: 6px 12px;
+            border-radius: 6px; cursor: pointer; font-weight: bold; margin-left: 4px;
+        }
+        .controls-top button:hover { background: #475569; }
+        .controls-top button.active { background: #2563eb; }
+
+        .main-area { display: flex; flex: 1; overflow: hidden; }
+
+        .map-container { flex: 1; position: relative; background: #082f49; }
+        canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+        .map-hint {
+            position: absolute; bottom: 10px; left: 10px;
+            background: rgba(15, 23, 42, 0.85); padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; color: #cbd5e1;
+            border: 1px solid #334155;
+        }
+
+        .sidebar {
+            width: 340px; background: #1e293b; border-left: 2px solid #334155;
+            padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+        }
+        .panel { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 11px; }
+        .panel h3 { font-size: 0.92rem; color: #fde047; margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 4px; display: flex; justify-content: space-between; }
+
+        .slider-row { margin-bottom: 8px; }
+        .slider-row label { display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 3px; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+
+        .btn {
+            border: none; padding: 6px 8px; border-radius: 5px; cursor: pointer;
+            font-size: 0.8rem; font-weight: bold; color: white; width: 100%; margin-top: 5px;
+        }
+        .btn-blue { background: #2563eb; } .btn-blue:hover { background: #1d4ed8; }
+        .btn-green { background: #16a34a; } .btn-green:hover { background: #15803d; }
+        .btn-red { background: #dc2626; } .btn-red:hover { background: #b91c1c; }
+        .btn-amber { background: #d97706; } .btn-amber:hover { background: #b45309; }
+        .btn-gray { background: #475569; } .btn-gray:hover { background: #64748b; }
+
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: bold; }
+        .badge-own { background: #15803d; color: #dcfce7; }
+        .badge-war { background: #b91c1c; color: #fee2e2; }
+        .badge-trade { background: #0369a1; color: #e0f2fe; }
+
+        .log-box { font-size: 0.78rem; color: #94a3b8; max-height: 95px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .log-entry { border-left: 2px solid #38bdf8; padding-left: 6px; }
+        .info-line { font-size: 0.82rem; margin-bottom: 4px; display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+
+<div class="top-bar">
+    <div class="stats-group">
+        <div class="stat">🌍 Страна: <span id="ui-player-name">Азербайджан</span></div>
+        <div class="stat">📅 День: <span id="ui-day">1</span></div>
+        <div class="stat">💰 Казна: <span id="ui-money">1200</span>$</div>
+        <div class="stat">😊 Счастье: <span id="ui-happy">75</span>%</div>
+        <div class="stat">⚔️ Армия: <span id="ui-army">120</span></div>
+    </div>
+    <div class="controls-top">
+        <button id="btn-pause" onclick="togglePause()">⏸ Пауза</button>
+        <button id="btn-speed1" class="active" onclick="setSpeed(1)">1x</button>
+        <button id="btn-speed2" onclick="setSpeed(3)">3x</button>
+    </div>
+</div>
+
+<div class="main-area">
+    <div class="map-container">
+        <canvas id="gameCanvas"></canvas>
+        <div class="map-hint">🖱️ Кликните по любой стране на карте, чтобы управлять, торговать, строить или воевать!</div>
+    </div>
+
+    <div class="sidebar">
+        <!-- Выбранная страна -->
+        <div class="panel" id="selected-panel">
+            <h3><span id="sel-title">Выберите страну</span> <span id="sel-badge"></span></h3>
+            <div id="sel-content">
+                <p style="font-size:0.82rem; color:#94a3b8;">Нажмите на кружок любой страны на карте мира, чтобы открыть меню управления, торговли или дипломатии.</p>
+            </div>
+        </div>
+
+        <!-- Редактор налогов -->
+        <div class="panel">
+            <h3>📊 Экономика и Налоги</h3>
+            <div class="slider-row">
+                <label>Налог на граждан: <span id="val-tax-cit">15</span>%</label>
+                <input type="range" id="tax-cit" min="0" max="50" value="15" oninput="updateSliders()">
+            </div>
+            <div class="slider-row">
+                <label>Налог на бизнес: <span id="val-tax-biz">20</span>%</label>
+                <input type="range" id="tax-biz" min="0" max="50" value="20" oninput="updateSliders()">
+            </div>
+            <div class="slider-row">
+                <label>Бюджет соц. сферы: <span id="val-min-soc">40</span>$</label>
+                <input type="range" id="min-soc" min="0" max="200" value="40" oninput="updateSliders()">
+            </div>
+            <div class="slider-row">
+                <label>Бюджет обороны: <span id="val-min-def">35</span>$</label>
+                <input type="range" id="min-def" min="0" max="200" value="35" oninput="updateSliders()">
+            </div>
+        </div>
+
+        <!-- Новости -->
+        <div class="panel">
+            <h3>📰 Мировые новости</h3>
+            <div class="log-box" id="log-box">
+                <div class="log-entry">Добро пожаловать в Президентский дворец!</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let state = {
+    day: 1,
+    money: 1200,
+    happiness: 75,
+    army: 120,
+    taxCitizen: 15,
+    taxBusiness: 20,
+    minSocial: 40,
+    minDefense: 35,
+    paused: false,
+    speed: 1,
+    tickTimer: 0,
+    selectedId: 0
+};
+
+// Упрощенные полигоны материков (нормализованные координаты 0..1)
+const continents = [
+    // Северная Америка
+    [[0.06,0.16],[0.18,0.12],[0.27,0.18],[0.24,0.34],[0.19,0.44],[0.15,0.46],[0.11,0.35],[0.07,0.26]],
+    // Южная Америка
+    [[0.20,0.49],[0.27,0.52],[0.31,0.62],[0.26,0.78],[0.22,0.88],[0.19,0.72],[0.18,0.58]],
+    // Европа + Азия (Евразия)
+    [[0.43,0.16],[0.52,0.13],[0.68,0.12],[0.86,0.16],[0.91,0.28],[0.84,0.42],[0.76,0.48],[0.68,0.46],[0.62,0.40],[0.55,0.42],[0.48,0.36],[0.42,0.28]],
+    // Африка
+    [[0.43,0.39],[0.53,0.40],[0.59,0.49],[0.56,0.68],[0.50,0.79],[0.45,0.68],[0.41,0.52]],
+    // Австралия
+    [[0.79,0.63],[0.89,0.64],[0.91,0.76],[0.83,0.80],[0.77,0.73]]
+];
+
+// Реальные страны мира
+const countries = [
+    { id: 0, name: "Азербайджан", flag: "🇦🇿", x: 0.59, y: 0.34, owner: "player", army: 120, relation: 100, trade: false, atWar: false, loyalty: 100, localTax: 15, factories: 1, schools: 1, barracks: 1 },
+    { id: 1, name: "Турция", flag: "🇹🇷", x: 0.55, y: 0.35, owner: "ai", army: 140, relation: 75, trade: true, atWar: false, loyalty: 80, localTax: 15, factories: 1, schools: 0, barracks: 0 },
+    { id: 2, name: "Россия", flag: "🇷🇺", x: 0.65, y: 0.21, owner: "ai", army: 260, relation: 40, trade: false, atWar: false, loyalty: 70, localTax: 15, factories: 2, schools: 0, barracks: 1 },
+    { id: 3, name: "Германия", flag: "🇩🇪", x: 0.49, y: 0.25, owner: "ai", army: 130, relation: 55, trade: false, atWar: false, loyalty: 80, localTax: 15, factories: 2, schools: 1, barracks: 0 },
+    { id: 4, name: "Франция", flag: "🇫🇷", x: 0.46, y: 0.28, owner: "ai", army: 125, relation: 50, trade: false, atWar: false, loyalty: 80, localTax: 15, factories: 1, schools: 1, barracks: 0 },
+    { id: 5, name: "Великобритания", flag: "🇬🇧", x: 0.44, y: 0.22, owner: "ai", army: 120, relation: 45, trade: false, atWar: false, loyalty: 80, localTax: 15, factories: 1, schools: 0, barracks: 0 },
+    { id: 6, name: "Китай", flag: "🇨🇳", x: 0.78, y: 0.33, owner: "ai", army: 280, relation: 35, trade: false, atWar: false, loyalty: 75, localTax: 15, factories: 2, schools: 0, barracks: 1 },
+    { id: 7, name: "Индия", flag: "🇮🇳", x: 0.71, y: 0.42, owner: "ai", army: 190, relation: 45, trade: false, atWar: false, loyalty: 75, localTax: 15, factories: 1, schools: 0, barracks: 0 },
+    { id: 8, name: "Египет", flag: "🇪🇬", x: 0.54, y: 0.43, owner: "ai", army: 95, relation: 30, trade: false, atWar: false, loyalty: 75, localTax: 15, factories: 0, schools: 0, barracks: 0 },
+    { id: 9, name: "США", flag: "🇺🇸", x: 0.17, y: 0.29, owner: "ai", army: 300, relation: 50, trade: false, atWar: false, loyalty: 80, localTax: 15, factories: 3, schools: 1, barracks: 1 },
+    { id: 10, name: "Бразилия", flag: "🇧🇷", x: 0.25, y: 0.62, owner: "ai", army: 110, relation: 40, trade: false, atWar: false, loyalty: 75, localTax: 15, factories: 1, schools: 0, barracks: 0 },
+    { id: 11, name: "Австралия", flag: "🇦🇺", x: 0.84, y: 0.71, owner: "ai", army: 90, relation: 60, trade: false, atWar: false, loyalty: 80, localTax: 15, factories: 1, schools: 0, barracks: 0 }
+];
+
+let particles = []; // Караваны торговли и военные отряды
+
+function resize() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = canvas.parentElement.clientHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function addLog(text) {
+    const box = document.getElementById('log-box');
+    const div = document.createElement('div');
+    div.className = 'log-entry';
+    div.innerText = `[Д${state.day}] ${text}`;
+    box.prepend(div);
+    if (box.children.length > 12) box.lastChild.remove();
+}
+
+function updateSliders() {
+    state.taxCitizen = +document.getElementById('tax-cit').value;
+    state.taxBusiness = +document.getElementById('tax-biz').value;
+    state.minSocial = +document.getElementById('min-soc').value;
+    state.minDefense = +document.getElementById('min-def').value;
+    document.getElementById('val-tax-cit').innerText = state.taxCitizen;
+    document.getElementById('val-tax-biz').innerText = state.taxBusiness;
+    document.getElementById('val-min-soc').innerText = state.minSocial;
+    document.getElementById('val-min-def').innerText = state.minDefense;
+}
+
+function togglePause() {
+    state.paused = !state.paused;
+    document.getElementById('btn-pause').innerText = state.paused ? "▶ Продолжить" : "⏸ Пауза";
+}
+
+function setSpeed(spd) {
+    state.speed = spd;
+    document.getElementById('btn-speed1').classList.toggle('active', spd === 1);
+    document.getElementById('btn-speed2').classList.toggle('active', spd === 3);
+}
+
+// Действия со странами
+function improveRelations(id) {
+    const c = countries[id];
+    if (state.money < 150) return addLog("Недостаточно средств (нужно 150$).");
+    state.money -= 150;
+    c.relation = Math.min(100, c.relation + 25);
+    addLog(`Отношения с ${c.name} улучшены (+25).`);
+    renderSelectedPanel();
+}
+
+function toggleTrade(id) {
+    const c = countries[id];
+    if (!c.trade && c.relation < 20) return addLog(`${c.name} отказывается торговать (нужны отношения ≥ 20).`);
+    if (c.atWar) return addLog(`Нельзя торговать во время войны!`);
+    c.trade = !c.trade;
+    addLog(c.trade ? `Начата торговля со страной ${c.name} (+35$/день).` : `Торговля с ${c.name} прекращена.`);
+    renderSelectedPanel();
+}
+
+function toggleWar(id) {
+    const c = countries[id];
+    if (c.owner === "player") return;
+    c.atWar = !c.atWar;
+    if (c.atWar) {
+        c.trade = false;
+        c.relation = Math.max(-100, c.relation - 50);
+        addLog(`⚔️ Объявлена война стране ${c.name}!`);
+    } else {
+        addLog(`🕊️ Подписано перемирие со страной ${c.name}.`);
+    }
+    renderSelectedPanel();
+}
+
+function buildStructure(id, type) {
+    const c = countries[id];
+    if (c.owner !== "player") return;
+    const costs = { factory: 250, school: 200, barracks: 300 };
+    if (state.money < costs[type]) return addLog(`Недостаточно денег (нужно ${costs[type]}$).`);
+    state.money -= costs[type];
+    if (type === 'factory') { c.factories++; addLog(`В регионе ${c.name} построен Завод (+доход).`); }
+    if (type === 'school') { c.schools++; c.loyalty = Math.min(100, c.loyalty + 10); addLog(`В регионе ${c.name} построена Школа (+счастье/лояльность).`); }
+    if (type === 'barracks') { c.barracks++; addLog(`В регионе ${c.name} построена Казарма (+рост армии).`); }
+    renderSelectedPanel();
+}
+
+function changeLocalTax(id, val) {
+    countries[id].localTax = +val;
+    renderSelectedPanel();
+}
+
+function calmRegion(id) {
+    const c = countries[id];
+    if (state.money < 100) return addLog("Нужно 100$ на программу поддержки.");
+    state.money -= 100;
+    c.loyalty = Math.min(100, c.loyalty + 20);
+    addLog(`Проведена поддержка в регионе ${c.name} (лояльность +20%).`);
+    renderSelectedPanel();
+}
+
+function renderSelectedPanel() {
+    const c = countries[state.selectedId];
+    const title = document.getElementById('sel-title');
+    const badge = document.getElementById('sel-badge');
+    const content = document.getElementById('sel-content');
+
+    title.innerText = `${c.flag} ${c.name}`;
+    if (c.owner === "player") {
+        badge.innerHTML = `<span class="badge badge-own">Под вашим контролем</span>`;
+        content.innerHTML = `
+            <div class="info-line"><span>Лояльность населения:</span> <b>${Math.floor(c.loyalty)}%</b></div>
+            <div class="info-line"><span>Заводы / Школы / Казармы:</span> <b>${c.factories} / ${c.schools} / ${c.barracks}</b></div>
+            <div class="slider-row" style="margin-top:6px;">
+                <label>Местный налог: <span>${c.localTax}%</span></label>
+                <input type="range" min="0" max="50" value="${c.localTax}" onchange="changeLocalTax(${c.id}, this.value)">
+            </div>
+            <div class="grid-2">
+                <button class="btn btn-blue" onclick="buildStructure(${c.id}, 'factory')">🏭 Завод (250$)</button>
+                <button class="btn btn-green" onclick="buildStructure(${c.id}, 'school')">🏫 Школа (200$)</button>
+                <button class="btn btn-amber" onclick="buildStructure(${c.id}, 'barracks')">🛡️ Казарма (300$)</button>
+                <button class="btn btn-gray" onclick="calmRegion(${c.id})">🤝 Поддержка (100$)</button>
+            </div>
+        `;
+    } else {
+        badge.innerHTML = c.atWar
+            ? `<span class="badge badge-war">Война</span>`
+            : (c.trade ? `<span class="badge badge-trade">Торговля</span>` : ``);
+
+        content.innerHTML = `
+            <div class="info-line"><span>Отношения:</span> <b>${Math.floor(c.relation)} / 100</b></div>
+            <div class="info-line"><span>Армия страны:</span> <b>⚔️ ${Math.floor(c.army)}</b></div>
+            <div class="grid-2" style="margin-top:6px;">
+                <button class="btn btn-blue" onclick="improveRelations(${c.id})">🤝 Улучшить (150$)</button>
+                <button class="btn ${c.trade ? 'btn-gray' : 'btn-green'}" onclick="toggleTrade(${c.id})">${c.trade ? '❌ Стоп торговля' : '🚢 Торговля'}</button>
+            </div>
+            <button class="btn ${c.atWar ? 'btn-green' : 'btn-red'}" onclick="toggleWar(${c.id})">
+                ${c.atWar ? '🕊️ Заключить мир' : '⚔️ Объявить войну'}
+            </button>
+        `;
+    }
+}
+
+function simulateDay() {
+    state.day++;
+
+    let totalFactories = 0, totalSchools = 0, totalBarracks = 0, ownedCount = 0;
+    let tradeIncome = 0;
+    let localTaxBonus = 0;
+    let capital = countries[0];
+
+    countries.forEach(c => {
+        if (c.owner === "player") {
+            ownedCount++;
+            totalFactories += c.factories;
+            totalSchools += c.schools;
+            totalBarracks += c.barracks;
+            localTaxBonus += c.localTax * 1.2;
+
+            // Лояльность захваченных территорий
+            let loyDelta = (c.schools * 0.6) - (c.localTax * 0.08);
+            if (c.id !== 0 && c.localTax > 25) loyDelta -= 0.5;
+            c.loyalty = Math.max(10, Math.min(100, c.loyalty + loyDelta));
+            if (c.id !== 0 && c.loyalty < 20 && Math.random() < 0.03) {
+                c.owner = "ai";
+                c.army = 60;
+                addLog(`⚠️ В регионе ${c.name} вспыхнуло восстание, территория потеряна!`);
+            }
+        } else {
+            // Торговля
+            if (c.trade) {
+                tradeIncome += 35;
+                if (Math.random() < 0.4) {
+                    particles.push({ x: capital.x, y: capital.y, tx: c.x, ty: c.y, color: '#4ade80', size: 3.5 });
+                }
+            }
+            // Война
+            if (c.atWar) {
+                particles.push({ x: capital.x, y: capital.y, tx: c.x, ty: c.y, color: '#38bdf8', size: 4 });
+                particles.push({ x: c.x, y: c.y, tx: capital.x, ty: capital.y, color: '#ef4444', size: 4 });
+
+                const ourLoss = Math.random() * 3.5;
+                const enemyLoss = Math.random() * (state.army > 40 ? 6.5 : 3);
+                state.army = Math.max(0, state.army - ourLoss);
+                c.army = Math.max(0, c.army - enemyLoss);
+
+                if (c.army <= 0) {
+                    c.owner = "player";
+                    c.atWar = false;
+                    c.loyalty = 45;
+                    state.money += 400;
+                    addLog(`🎉 Победа! Страна ${c.name} перешла под ваш контроль (+400$).`);
+                    if (state.selectedId === c.id) renderSelectedPanel();
+                }
+            }
+        }
+    });
+
+    const income = (state.taxCitizen * 3) + (state.taxBusiness * 3.5) + (totalFactories * 22) + tradeIncome + localTaxBonus;
+    const expenses = state.minSocial + state.minDefense;
+    state.money = Math.max(0, state.money + Math.round(income - expenses));
+
+    let happyDelta = (state.minSocial / 22) + (totalSchools * 0.25) - (state.taxCitizen * 0.12) - (state.taxBusiness * 0.05);
+    if (countries.some(c => c.atWar)) happyDelta -= 0.7;
+    state.happiness = Math.max(0, Math.min(100, state.happiness + happyDelta));
+
+    if (state.money > 0) {
+        state.army += (state.minDefense / 20) + (totalBarracks * 0.8);
+    }
+
+    document.getElementById('ui-day').innerText = state.day;
+    document.getElementById('ui-money').innerText = Math.floor(state.money);
+    document.getElementById('ui-happy').innerText = Math.floor(state.happiness);
+    document.getElementById('ui-army').innerText = Math.floor(state.army);
+}
+
+canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) / canvas.width;
+    const my = (e.clientY - rect.top) / canvas.height;
+
+    let closest = null, minDist = 0.045;
+    countries.forEach(c => {
+        const d = Math.hypot(mx - c.x, my - c.y);
+        if (d < minDist) { minDist = d; closest = c; }
+    });
+    if (closest) {
+        state.selectedId = closest.id;
+        renderSelectedPanel();
+    }
+});
+
+function drawMap() {
+    const w = canvas.width, h = canvas.height;
+
+    // Океан
+    ctx.fillStyle = '#082f49';
+    ctx.fillRect(0, 0, w, h);
+
+    // Сетка координат
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += w / 10) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y < h; y += h / 6) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+    // Материки
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    continents.forEach(poly => {
+        ctx.beginPath();
+        poly.forEach((pt, i) => {
+            if (i === 0) ctx.moveTo(pt[0] * w, pt[1] * h);
+            else ctx.lineTo(pt[0] * w, pt[1] * h);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    });
+
+    // Линии торговли и войны
+    const cap = countries[0];
+    countries.forEach(c => {
+        if (c.owner !== "player" && (c.trade || c.atWar)) {
+            ctx.beginPath();
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = c.atWar ? 'rgba(239, 68, 68, 0.7)' : 'rgba(74, 222, 128, 0.6)';
+            ctx.lineWidth = 2;
+            ctx.moveTo(cap.x * w, cap.y * h);
+            ctx.lineTo(c.x * w, c.y * h);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+    });
+
+    // Анимация караванов и войск
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += (p.tx - p.x) * 0.03 * state.speed;
+        p.y += (p.ty - p.y) * 0.03 * state.speed;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x * w, p.y * h, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (Math.hypot(p.tx - p.x, p.ty - p.y) < 0.015) particles.splice(i, 1);
+    }
+
+    // Отрисовка стран
+    countries.forEach(c => {
+        const x = c.x * w, y = c.y * h;
+        const isSel = c.id === state.selectedId;
+
+        ctx.beginPath();
+        ctx.arc(x, y, isSel ? 13 : 9, 0, Math.PI * 2);
+        ctx.fillStyle = c.owner === "player" ? '#22c55e' : (c.atWar ? '#ef4444' : '#38bdf8');
+        ctx.fill();
+        ctx.lineWidth = isSel ? 3 : 2;
+        ctx.strokeStyle = isSel ? '#fde047' : '#ffffff';
+        ctx.stroke();
+
+        // Подпись страны и флаг
+        ctx.font = 'bold 12px Segoe UI';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(`${c.flag} ${c.name}`, x, y - 15);
+
+        // Реакция жителей на ваших территориях
+        if (c.owner === "player") {
+            const mood = c.loyalty >= 65 ? '😊' : (c.loyalty >= 35 ? '😐' : '😡');
+            ctx.font = '12px sans-serif';
+            ctx.fillText(mood, x, y + 23);
+        }
+    });
+}
+
+function gameLoop() {
+    if (!state.paused) {
+        state.tickTimer += state.speed;
+        if (state.tickTimer >= 60) {
+            state.tickTimer = 0;
+            simulateDay();
+        }
+    }
+    drawMap();
+    requestAnimationFrame(gameLoop);
+}
+
+renderSelectedPanel();
+gameLoop();
+</script>
+</body>
+</html>
